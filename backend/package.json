@@ -1,0 +1,58 @@
+{
+  "name": "virallens-backend",
+  "version": "1.0.0",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "prisma generate && rimraf dist && tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
+    "create:index": "tsx src/scripts/create-index.ts",
+    "check:connections": "tsx src/scripts/check-connections.ts",
+    "test": "node scripts/with-temp-postgres.mjs node_modules/vitest/vitest.mjs run",
+    "test:unit": "vitest run tests/unit"
+  },
+  "description": "ViralLens API server",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@pinecone-database/pinecone": "^9.2.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "mammoth": "^1.13.1",
+    "multer": "^2.5.0",
+    "unpdf": "^3.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^22.20.8",
+    "@types/supertest": "^7.2.1",
+    "jszip": "^3.10.2",
+    "prisma": "^7.10.1",
+    "rimraf": "^6.1.4",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "private": true
+}

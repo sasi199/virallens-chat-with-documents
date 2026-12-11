@@ -1,0 +1,177 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ProcessingStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+
+  @@map("processing_status")
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+
+  @@map("chat_role")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  name         String?
+  passwordHash String   @map("password_hash")
+  /// Raised on logout, which invalidates every token issued before.
+  tokenVersion Int      @default(0) @map("token_version")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  documents    Document[]
+  chatSessions ChatSession[]
+
+  @@map("users")
+}
+
+/// A logical document. Its files live in DocumentVersion.
+model Document {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  title            String
+  /// The version used to answer questions: the newest one processed successfully.
+  currentVersionId String?   @unique @map("current_version_id") @db.Uuid
+  /// Set when deletion is requested. The row then only exists until cleanup succeeds.
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(3)
+  /// Why the last cleanup attempt failed.
+  deletionError    String?   @map("deletion_error")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentVersion DocumentVersion?      @relation("CurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  versions       DocumentVersion[]     @relation("Versions")
+  sessions       ChatSessionDocument[]
+  citations      MessageCitation[]
+
+  @@index([userId, createdAt])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id               String           @id @default(uuid()) @db.Uuid
+  documentId       String           @map("document_id") @db.Uuid
+  versionNumber    Int              @map("version_number")
+  originalFileName String           @map("original_file_name")
+  mimeType         String           @map("mime_type")
+  fileSizeBytes    Int              @map("file_size_bytes")
+  /// Where the file is stored. A reference, never the file itself.
+  storageKey       String           @unique @map("storage_key")
+  status           ProcessingStatus @default(PENDING)
+  errorMessage     String?          @map("error_message")
+  pageCount        Int?             @map("page_count")
+  chunkCount       Int?             @map("chunk_count")
+  /// Set before the first vector is written, so a partial write is still cleaned up.
+  hasVectors       Boolean          @default(false) @map("has_vectors")
+  /// Extra file details, e.g. author or language.
+  metadata         Json?
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  processedAt      DateTime?        @map("processed_at") @db.Timestamptz(3)
+
+  document   Document          @relation("Versions", fields: [documentId], references: [id], onDelete: Cascade)
+  currentFor Document?         @relation("CurrentVersion")
+  chunks     DocumentChunk[]
+  citations  MessageCitation[]
+
+  @@unique([documentId, versionNumber])
+  @@index([status])
+  @@map("document_versions")
+}
+
+/// The source text behind each vector. Pinecone stores only the vector and IDs.
+model DocumentChunk {
+  id         String @id @default(uuid()) @db.Uuid
+  versionId  String @map("version_id") @db.Uuid
+  chunkIndex Int    @map("chunk_index")
+  /// Null for formats without pages.
+  pageNumber Int?   @map("page_number")
+  content    String
+
+  version DocumentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, chunkIndex])
+  @@map("document_chunks")
+}
+
+model ChatSession {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  title     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+  documents ChatSessionDocument[]
+
+  @@index([userId, updatedAt])
+  @@map("chat_sessions")
+}
+
+/// The documents selected for a chat.
+model ChatSessionDocument {
+  sessionId  String @map("session_id") @db.Uuid
+  documentId String @map("document_id") @db.Uuid
+
+  session  ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  document Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, documentId])
+  @@index([documentId])
+  @@map("chat_session_documents")
+}
+
+model ChatMessage {
+  id         String    @id @default(uuid()) @db.Uuid
+  sessionId  String    @map("session_id") @db.Uuid
+  role       ChatRole
+  content    String
+  /// Set when the answer was removed because a document it cited was deleted.
+  redactedAt DateTime? @map("redacted_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  session   ChatSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  citations MessageCitation[]
+
+  @@index([sessionId, createdAt])
+  @@map("chat_messages")
+}
+
+/// One source behind an assistant answer.
+model MessageCitation {
+  id         String @id @default(uuid()) @db.Uuid
+  messageId  String @map("message_id") @db.Uuid
+  documentId String @map("document_id") @db.Uuid
+  versionId  String @map("version_id") @db.Uuid
+  /// The [n] shown in the answer.
+  marker     Int
+  chunkIndex Int    @map("chunk_index")
+  pageNumber Int?   @map("page_number")
+  quote      String
+
+  message  ChatMessage     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  document Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  version  DocumentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([documentId])
+  @@index([versionId])
+  @@map("message_citations")
+}
