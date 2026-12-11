@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --background: #f7f8fa;
+  --surface: #ffffff;
+  --foreground: #16181d;
+  --muted: #5b606b;
+  --border: #dfe2e8;
+  --accent: #0f6b5c;
+  --accent-foreground: #ffffff;
+  --accent-soft: #e2f1ee;
+  --danger: #b3261e;
+  --warning: #8a5a00;
+  /* Marks words quoted from a document, like a highlighter pen. */
+  --highlight: #ffec99;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0f1115;
+    --surface: #171a20;
+    --foreground: #eceef2;
+    --muted: #a0a6b3;
+    --border: #2b303a;
+    --accent: #5cc9b4;
+    --accent-foreground: #06231e;
+    --accent-soft: #17332e;
+    --danger: #ff8f86;
+    --warning: #f0bd5c;
+    --highlight: #5a4c10;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-highlight: var(--highlight);
+  --font-document: Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+::selection {
+  background: var(--highlight);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
