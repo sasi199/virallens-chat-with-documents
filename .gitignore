@@ -1,0 +1,19 @@
+# Each app also has its own .gitignore
+node_modules/
+
+# Environment files (examples are committed)
+.env
+.env.*
+!.env.example
+
+# Build output
+.next/
+dist/
+coverage/
+
+# Logs and OS/editor files
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
