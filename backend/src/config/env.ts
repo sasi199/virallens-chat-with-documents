@@ -60,7 +60,10 @@ export const env = {
   llmBaseUrl: optional('LLM_BASE_URL'),
 
   retrievalTopK: integer('RETRIEVAL_TOP_K', 8, 1, 50),
-  retrievalMinScore: number('RETRIEVAL_MIN_SCORE', 0.15, -1, 1),
+  /** Only drops clearly unrelated passages; the model decides what answers the question. */
+  retrievalMinScore: number('RETRIEVAL_MIN_SCORE', 0, -1, 1),
+  /** Logs scores, passage counts and citation checks of every question. Never logs text. */
+  ragDebug: optional('RAG_DEBUG') === 'true',
 } as const;
 
 /** Names of unset variables. Never includes values, so the result is safe to log. */

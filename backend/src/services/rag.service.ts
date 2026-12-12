@@ -33,6 +33,17 @@ export interface Answer {
   citations: Citation[];
 }
 
+/**
+ * The first passage of each selected document is always sent to the model too. Titles, IDs,
+ * versions, dates, owners and parties are usually there, and short questions about them often
+ * score too low in a search by meaning to be found otherwise.
+ */
+const MAX_OPENING_PASSAGES = 5;
+
+function logRag(event: string, details: Record<string, unknown>): void {
+  if (env.ragDebug) console.info(`[rag] ${event}`, JSON.stringify(details));
+}
+
 const NOT_FOUND: Answer = { content: NOT_FOUND_ANSWER, citations: [] };
 
 export const SYSTEM_PROMPT = `You answer questions using only the document passages you are given.
@@ -97,7 +108,10 @@ export function buildAnswer(replyJson: string, passages: Passage[]): Answer {
   } catch {
     throw new Error('The model reply did not match the expected format');
   }
-  if (!reply.answerable) return NOT_FOUND;
+  if (!reply.answerable) {
+    logRag('model found no answer', { passages: passages.length });
+    return NOT_FOUND;
+  }
 
   const citations = new Map<number, Citation>();
   for (const { passage: marker, quote } of reply.citations) {
@@ -121,6 +135,16 @@ export function buildAnswer(replyJson: string, passages: Passage[]): Answer {
     })
     .trim();
 
+  logRag('citations checked', {
+    returned: reply.citations.length,
+    verified: citations.size,
+    rejected: reply.citations
+      .filter(({ passage }) => !citations.has(passage))
+      .map(({ passage }) => ({
+        passage,
+        reason: passages[passage - 1] ? 'quote not found in passage' : 'no such passage',
+      })),
+  });
   if (citations.size === 0 || !content) return NOT_FOUND;
 
   const used = [...citations.values()].sort((a, b) => a.marker - b.marker);
@@ -132,7 +156,7 @@ export function buildAnswer(replyJson: string, passages: Passage[]): Answer {
   };
 }
 
-/** Finds the passages closest in meaning to the question. */
+/** Finds the passages closest in meaning to the question, plus each document's opening. */
 async function retrievePassages(
   userId: string,
   question: string,
@@ -143,30 +167,51 @@ async function retrievePassages(
     topK: env.retrievalTopK,
     documentVersionIds: versionIds,
   });
-  const chunkIds = matches
-    .filter(({ score }) => score >= env.retrievalMinScore)
-    .map(({ chunkId }) => chunkId);
+  const kept = matches.filter(({ score }) => score > env.retrievalMinScore);
+  const keptIds = kept.map(({ chunkId }) => chunkId);
 
   // PostgreSQL has the final say: a stale vector of a deleted, replaced or foreign document
   // finds no row here.
   const chunks = await prisma.documentChunk.findMany({
     where: {
-      id: { in: chunkIds },
       versionId: { in: versionIds },
       version: { currentFor: { userId, deletedAt: null } },
+      OR: [{ id: { in: keptIds } }, { chunkIndex: 0 }],
     },
     include: { version: { include: { document: true } } },
   });
 
-  return chunkIds.flatMap((chunkId) => {
-    const chunk = chunks.find(({ id }) => id === chunkId);
-    if (!chunk) return [];
-    const { versionId, pageNumber, chunkIndex, content, version } = chunk;
-    const { documentId, document } = version;
-    return [
-      { documentId, versionId, documentTitle: document.title, pageNumber, chunkIndex, content },
-    ];
+  const openings = versionIds
+    .flatMap((versionId) =>
+      chunks.filter((chunk) => chunk.versionId === versionId && chunk.chunkIndex === 0),
+    )
+    .filter(({ id }) => !keptIds.includes(id))
+    .slice(0, MAX_OPENING_PASSAGES);
+  const ordered = [
+    ...keptIds.flatMap((chunkId) => chunks.filter(({ id }) => id === chunkId)),
+    ...openings,
+  ];
+
+  logRag('search', {
+    versions: versionIds.length,
+    minScore: env.retrievalMinScore,
+    matches: matches.map(({ score, pageNumber }) => ({
+      score: Number(score.toFixed(3)),
+      page: pageNumber ?? null,
+    })),
+    kept: kept.length,
+    openingPassagesAdded: openings.length,
+    sent: ordered.length,
   });
+
+  return ordered.map(({ versionId, pageNumber, chunkIndex, content, version }) => ({
+    documentId: version.documentId,
+    versionId,
+    documentTitle: version.document.title,
+    pageNumber,
+    chunkIndex,
+    content,
+  }));
 }
 
 /** Document text goes only here, as JSON, so it cannot pose as part of the prompt. */

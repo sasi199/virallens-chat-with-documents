@@ -17,3 +17,5 @@ coverage/
 Thumbs.db
 .idea/
 .vscode/
+
+samples/

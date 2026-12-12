@@ -30,7 +30,7 @@ export default defineConfig({
       LLM_MODEL: 'test-model',
       LLM_BASE_URL: 'http://127.0.0.1:1',
       RETRIEVAL_TOP_K: '8',
-      RETRIEVAL_MIN_SCORE: '0.15',
+      RETRIEVAL_MIN_SCORE: '0',
     },
   },
 });

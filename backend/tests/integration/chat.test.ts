@@ -54,10 +54,18 @@ describe('asking a question', () => {
     expect(body.data.sessions[0].title).toBe('How many days of sick leave?');
   });
 
-  it('does not ask the model when nothing relevant is found', async () => {
+  it('always shows the model the opening of each document', async () => {
+    app.answerWith('Welcome aboard');
+    await app.ask(alice, chat, 'zebra xylophone quantum');
+    expect(app.sentPassages()).toEqual([
+      { passage: 1, document: 'policy.pdf', page: 1, text: 'Welcome aboard' },
+    ]);
+  });
+
+  it('says not found when nothing in the documents answers', async () => {
+    app.answerWith('text that is nowhere');
     const answer = await app.ask(alice, chat, 'zebra xylophone quantum');
     expect(answer).toMatchObject({ kind: 'not_found', content: NOT_FOUND_ANSWER, citations: [] });
-    expect(app.generateJson).not.toHaveBeenCalled();
   });
 
   it('says so when the model cannot answer from the passages', async () => {
@@ -117,6 +125,54 @@ describe('asking a question', () => {
 
   it.each(['', '   ', 'x'.repeat(2001)])('rejects an invalid question', async (question) => {
     await alice.post(`/api/chats/${chat}/messages`).send({ question }).expect(400);
+  });
+});
+
+describe('details from the top of a document', () => {
+  const header = pdfLines(
+    'Harbor Lane Logistics | QA-PROC-221 | Version 4.2 | Page 1',
+    'RETURNS HANDLING PROCEDURE',
+    'Company: Harbor Lane Logistics',
+    'Document ID: QA-PROC-221',
+    'Version: 4.2',
+    'Effective date: 3 March 2026',
+  );
+  const body = (topic: string) =>
+    pdfLines(...Array.from({ length: 30 }, (_, i) => `${topic} rule ${i}: items are checked by staff.`));
+
+  let manualChat: string;
+  beforeEach(async () => {
+    const pdf = makePdf([header, body('Inspection'), body('Refunds')]);
+    const { id } = await app.uploadAndProcess(alice, 'procedure.pdf', pdf);
+    manualChat = await app.startChat(alice, id);
+  });
+
+  it.each([
+    ['Which organisation published it?', 'Harbor Lane Logistics'],
+    ['What is the document ID?', 'QA-PROC-221'],
+    ['Which version is this?', 'Version: 4.2'],
+    ['When does it take effect?', '3 March 2026'],
+  ])('answers "%s" with a citation to page 1', async (question, quote) => {
+    app.answerWith(quote);
+    const answer = await app.ask(alice, manualChat, question);
+    expect(answer).toMatchObject({ kind: 'answer', citations: [{ pageNumber: 1, quote }] });
+  });
+
+  it('logs scores and counts, but no document text', async () => {
+    const { env } = await import('../../src/config/env.js');
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    Object.assign(env, { ragDebug: true });
+    try {
+      app.answerWith('QA-PROC-221');
+      await app.ask(alice, manualChat, 'What is the document ID?');
+    } finally {
+      Object.assign(env, { ragDebug: false });
+    }
+    const logged = info.mock.calls.map((call) => call.join(' ')).join('\n');
+    expect(logged).toContain('[rag] search');
+    expect(logged).toContain('openingPassagesAdded');
+    expect(logged).toContain('[rag] citations checked');
+    expect(logged).not.toContain('Harbor');
   });
 });
 
